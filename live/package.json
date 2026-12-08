@@ -1,0 +1,14 @@
+{
+  "name": "rzeta-live",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy",
+    "preview": "node scripts/preview.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.45.0"
+  }
+}

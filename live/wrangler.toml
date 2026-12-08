@@ -1,0 +1,20 @@
+name = "live"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+# refresh the saved model + guardrail state every 30 minutes
+[triggers]
+crons = ["*/30 * * * *"]
+
+# Workers AI, for Llama Guard
+[ai]
+binding = "AI"
+
+# saved state ("state") and the optional MacBook heartbeat ("beat")
+# create it with: npx wrangler kv namespace create LIVE   and paste the id below
+[[kv_namespaces]]
+binding = "LIVE"
+id = "01d90e92fd2c41b586861d10b638f6ab"
+
+[observability]
+enabled = true
