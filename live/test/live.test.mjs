@@ -70,3 +70,12 @@ test("render escapes text from the hub and produces one svg", () => {
   assert.ok(!svg.includes("<script>"));
   assert.ok(svg.includes("A&amp;B"));
 });
+
+test("promptTokens keeps every word with its position, up to 12", async () => {
+  const { promptTokens } = await import("../src/render.js");
+  const toks = promptTokens("which gpu should I rent to fine-tune a 7b model?");
+  assert.deepEqual(toks.map((x) => x.word), ["which", "gpu", "should", "I", "rent", "to", "fine-tune", "a", "7b", "model"]);
+  assert.equal(toks[6].start, 27);
+  assert.equal(promptTokens("??? !!!").length, 5); // nothing usable falls back to the default tokens
+  assert.equal(promptTokens("a b c d e f g h i j k l m n").length, 12);
+});

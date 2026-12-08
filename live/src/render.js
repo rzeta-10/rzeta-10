@@ -66,6 +66,15 @@ export function ago(ms) {
   return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 }
 
+// The guardrail prompt's words are the tokens routed through the expert floor, one per step.
+// The guard strip underlines the same word at the same moment, so both share this timing.
+const ROUTE_BEGIN = 2.2, ROUTE_STEP = 1.5, MAX_TOKENS = 12;
+const tokenize = (s) => [...String(s || "").matchAll(/[\w'-]+/g)].slice(0, MAX_TOKENS).map((m) => ({ word: m[0], start: m.index }));
+export const promptTokens = (prompt) => {
+  const tokens = tokenize(prompt);
+  return tokens.length ? tokens : tokenize("tokens flow through the model");
+};
+
 // ---------- sections ----------
 function backdrop(t) {
   return `<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".7" fill="${t.faint}"/></pattern></defs><rect width="${W}" height="${H}" fill="url(#dots)" opacity=".7"/>`;
@@ -247,12 +256,14 @@ function moePanel(m, t, x0, y0, w, h, guard) {
   for (let i = 0; i < E; i++) { const [x, y] = pos(i); floor += `<ellipse cx="${n1(x)}" cy="${n1(y)}" rx="${n1(er)}" ry="${n1(er * 0.55)}" fill="${t.muted}" fill-opacity=".5"/>`; }
   out += `<g opacity="0">${fade(1.5)}${floor}</g>`;
 
-  // four example tokens in turn: each token's top-k experts rise as columns, then sink for the next
-  const rand = rng(m.id), steps = 4, dur = 6.4, begin = 2.2, Hmax = Math.min(30, floorTop - (y0 + 26)), up = 0.04;
+  // every word of the prompt in turn: its top-k experts rise as columns, then sink for the next word
+  const tokens = promptTokens(guard?.prompt), steps = tokens.length, dur = steps * ROUTE_STEP, begin = ROUTE_BEGIN;
+  const rand = rng(m.id), Hmax = Math.min(30, floorTop - (y0 + 26)), up = 0.22 / dur;
+  const kDraw = Math.min(k, Math.max(4, Math.floor(160 / steps))); // keeps long prompts from bloating the file
   const bars = [];
   for (let s = 0; s < steps; s++) {
     const picked = new Set();
-    while (picked.size < k) picked.add(Math.floor(rand() * E));
+    while (picked.size < kDraw) picked.add(Math.floor(rand() * E));
     for (const i of picked) bars.push([s, ...pos(i)]);
   }
   bars.sort((p, q) => p[3] - q[3]); // back rows first, so nearer columns are drawn over them
@@ -266,10 +277,10 @@ function moePanel(m, t, x0, y0, w, h, guard) {
   }
 
   // the tokens: the words of the prompt in the guardrail strip, in step with their rising experts
-  const words = String(guard?.prompt || "tokens flow through the model").split(/\s+/).map((x) => x.replace(/[^\w'-]/g, "")).filter(Boolean);
   for (let s = 0; s < steps; s++) {
-    const a = s / steps + 0.005, b = (s + 1) / steps - 0.005, word = clip(words[s % words.length] || "token", 14);
-    out += `<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="${kt(0, a, a + up, b - up, b, 1)}" begin="${begin}s" dur="${dur}s" repeatCount="indefinite"/>${text(x0 + 10, ry - 13, `“${word}”`, { size: 8.5, fill: t.accent, weight: 600 })}</g>`;
+    const a = s / steps + 0.005, b = (s + 1) / steps - 0.005, label = `“${clip(tokens[s].word, 14)}”`;
+    const counter = text(x0 + 10 + textW(label, 8.5) + 6, ry - 13, `${s + 1}/${steps}`, { size: 8, fill: t.muted });
+    out += `<g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="${kt(0, a, a + up, b - up, b, 1)}" begin="${begin}s" dur="${dur}s" repeatCount="indefinite"/>${text(x0 + 10, ry - 13, label, { size: 8.5, fill: t.accent, weight: 600 })}${counter}</g>`;
   }
 
   const bits = [`${m.experts} experts`, `top-${m.topk} routed`];
@@ -331,6 +342,17 @@ function guardRow(g, m, now, t) {
   const ccx = n1(chipX + chipW / 2);
   const chip = `<rect x="${n1(chipX)}" y="375" width="${n1(chipW)}" height="19" rx="3" fill="${color}" fill-opacity=".12" stroke="${color}" stroke-opacity=".7"/><circle cx="${n1(chipX + 10)}" cy="384.5" r="2.6" fill="${color}"><animate attributeName="opacity" values="1;.3;1" dur="2s" begin="${n1(at)}s" repeatCount="indefinite"/></circle>${text(chipX + 18, 388.5, verdict, { size: 10, fill: color, weight: 600 })}`;
   out += `<g opacity="0">${fade(at, 0.15)}<g transform="translate(${ccx} 384.5)"><g><animateTransform attributeName="transform" type="scale" values="1.45;.94;1" keyTimes="0;.65;1" begin="${n1(at)}s" dur=".4s" fill="freeze"/><g transform="translate(${-ccx} -384.5)">${chip}</g></g></g></g>`;
+  // once the verdict is in, an underline follows the word the expert floor is routing
+  if (m.experts > 0) {
+    const tokens = promptTokens(g.prompt), steps = tokens.length, dur = steps * ROUTE_STEP;
+    const startAt = ROUTE_BEGIN + dur * Math.ceil((at + 0.4 - ROUTE_BEGIN) / dur); // a whole number of cycles keeps it in step
+    const shown = quoted.length - 2, cw = 11 * CHAR, up = 0.22 / dur;
+    tokens.forEach(({ word, start }, s) => {
+      if (start + word.length > shown) return; // cut off by the strip's width
+      const a = s / steps + 0.005, b = (s + 1) / steps - 0.005;
+      out += `<rect x="${n1(qx + (1 + start) * cw)}" y="393" width="${n1(word.length * cw)}" height="1.6" fill="${t.accent}" opacity="0"><animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="${kt(0, a, a + up, b - up, b, 1)}" begin="${n1(startAt)}s" dur="${n1(dur)}s" repeatCount="indefinite"/></rect>`;
+    });
+  }
   // a ring ripples out from the verdict as it lands
   out += `<rect x="${n1(chipX)}" y="375" width="${n1(chipW)}" height="19" rx="3" stroke="${color}" opacity="0"><set attributeName="opacity" to=".7" begin="${n1(at)}s"/><animate attributeName="opacity" from=".7" to="0" begin="${n1(at)}s" dur=".7s" fill="freeze"/><animate attributeName="stroke-width" from="1" to="6" begin="${n1(at)}s" dur=".7s" fill="freeze"/></rect>`;
   out += `<g opacity="0">${fade(at + 0.2)}${text(M, 412, `llama-guard-3-8b on a cloudflare workers ai gpu · ${g.ms} ms · checked ${istTime(g.at)}`, { size: 9, fill: t.muted })}${text(W - M, 412, right, { size: 9, fill: t.muted, anchor: "end" })}</g>`;
